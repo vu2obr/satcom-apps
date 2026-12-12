@@ -120,13 +120,13 @@ const SPANS = [10e3, 25e3, 50e3, 100e3, 200e3, 500e3];
 const CWTXT = ["CQ CQ CQ TEST", "TU 5NN 5NN", "RST 599 599 QTH", "QRZ QRZ", "GM OM TNX FER CALL", "CQ DX CQ DX", "73 TU EE", "VVV VVV"];
 const MORSE = { A: ".-", B: "-...", C: "-.-.", D: "-..", E: ".", F: "..-.", G: "--.", H: "....", I: "..", J: ".---", K: "-.-", L: ".-..", M: "--", N: "-.", O: "---", P: ".--.", Q: "--.-", R: ".-.", S: "...", T: "-", U: "..-", V: "...-", W: ".--", X: "-..-", Y: "-.--", Z: "--..", 0: "-----", 1: ".----", 2: "..---", 3: "...--", 4: "....-", 5: ".....", 6: "-....", 7: "--...", 8: "---..", 9: "----." };
 function morseBits(txt) {
-  const b = [];
+  const b = [], ends = {};
   for (const w of txt.split(" ")) {
-    for (const ch of w) { const m = MORSE[ch]; if (!m) continue; for (const s of m) { for (let k = 0; k < (s === "." ? 1 : 3); k++) b.push(1); b.push(0); } b.push(0, 0); }
-    b.push(0, 0, 0, 0);
+    for (const ch of w) { const m = MORSE[ch]; if (!m) continue; for (const s of m) { for (let k = 0; k < (s === "." ? 1 : 3); k++) b.push(1); b.push(0); } b.push(0, 0); ends[b.length - 1] = ch; }
+    b.push(0, 0, 0, 0); ends[b.length - 1] = " ";
   }
   for (let k = 0; k < 14; k++) b.push(0);
-  return Uint8Array.from(b);
+  const u = Uint8Array.from(b); u.ends = ends; return u;
 }
 let sigId = 1;
 function makeStations(bi) {
@@ -139,6 +139,10 @@ function makeStations(bi) {
   }
   if (bi === 3) S.push({ id: sigId++, t: "cw", f: B.f, db: -84, dot: 1.2 / 20, bits: morseBits("CQ CQ TEST"), off: 0 });
   if (bi === 8) for (let i = 0; i < 3; i++) S.push({ id: sigId++, t: "cw", f: 28200e3 + 15e3 + i * 22e3, db: pick(-110, -95), dot: .07, bits: morseBits("VVV VVV TEST"), off: r() * 50 });
+  if (B.dig && bi !== 9) {
+    const rf = Math.round((B.dig[0] + (B.dig[1] - B.dig[0]) * .3) / 100) * 100 + 2295;
+    S.push({ id: sigId++, t: "rtty", f: rf, db: -88, txt: "RYRYRYRY CQ CQ CQ DE DEMO2R DEMO2R DEMO2R PSE K   ", off: r() * 40, T: 70 });
+  }
   const nFt = Math.round(16 * B.act);
   for (let i = 0; i < nFt; i++) S.push({ id: sigId++, t: "ft8", f: B.ft8 + Math.round(pick(250, 2850)), db: pick(-118, -92), par: r() < .5 ? 0 : 1, use: pick(.4, .9) });
   if (B.ssb) {
@@ -171,6 +175,15 @@ function ft8On(s, t) {
   if ((cyc & 1) !== s.par || u < .5 || u > 13.14) return -1;
   if (hash(cyc, s.id, 3) > s.use) return -1;
   return Math.floor(hash(cyc, s.id, Math.floor((u - .5) / .16)) * 8);
+}
+
+const RT_BD = 45.45, RT_CB = 7.5;
+function rttyOn(s, t) { return ((t + s.off) % s.T) < s.T * .72; }
+function rttyChar(s, t) { return Math.floor((t + s.off) * RT_BD / RT_CB); }
+function rttyBit(s, t) {
+  const u = (t + s.off) * RT_BD, ci = Math.floor(u / RT_CB), b = Math.floor(u - ci * RT_CB);
+  if (b === 0) return 0; if (b >= 6) return 1;
+  const code = s.txt.charCodeAt(ci % s.txt.length); return (code >> (b - 1)) & 1;
 }
 
 /* ---------------- radio state ---------------- */
@@ -234,6 +247,7 @@ function sweep(t) {
     const p = Math.pow(10, s.db / 10);
     if (s.t === "cw") { if (cwKey(s, t)) add(s.f, p); }
     else if (s.t === "ft8") { const k = ft8On(s, t); if (k >= 0) add(s.f + k * 6.25, p * .9); }
+    else if (s.t === "rtty") { if (rttyOn(s, t)) { add(s.f, p * .5); add(s.f - 170, p * .5); } }
     else if (s.t === "ssb") {
       const e = ssbEnv(s, t); if (e <= 0.01) continue;
       for (let b = 300; b < 2700; b += Math.min(ch, 150)) {
@@ -244,7 +258,9 @@ function sweep(t) {
   }
   if (R.tx) {           // own TX on the scope
     const ft = R.f + R.xit, e = R.two ? 1 : txEnv(t), p = Math.pow(10, (-28 + 10 * Math.log10(R.pw / 100)) / 10);
-    if (R.two) { add(ft + R.sbSign() * 700, p); add(ft + R.sbSign() * 1900, p); }
+    if (D.cwtx) { if (cwKeyNow(t)) add(ft, p); }
+    else if (R.ftx) add(ft + R.ftx, p);
+    else if (R.two) { add(ft + R.sbSign() * 700, p); add(ft + R.sbSign() * 1900, p); }
     else for (let b = 300; b < 2700; b += Math.min(ch, 150)) add(ft + R.sbSign() * b, p * e * e * sc * (.5 + .5 * vnoise(t * 9 + b / 300, 5)) * (ch < 150 ? 1 : ch / 150) / 2.2);
   }
   for (let i = 0; i < NP; i++) out[i] = 10 * Math.log10(out[i]);
@@ -263,6 +279,7 @@ function rxLevel(t) {
     const p = Math.pow(10, s.db / 10);
     if (s.t === "cw") { if (s.f >= a && s.f <= b && cwKey(s, t)) sig += p; }
     else if (s.t === "ft8") { const k = ft8On(s, t); if (k >= 0 && s.f >= a && s.f <= b) sig += p; }
+    else if (s.t === "rtty") { if (rttyOn(s, t) && s.f - 170 >= a && s.f <= b) sig += p; }
     else { const e = ssbEnv(s, t); if (e <= 0) continue; const lo = s.sb > 0 ? s.f + 300 : s.f - 2700, hi = lo + 2400, ov = Math.max(0, Math.min(b, hi) - Math.max(a, lo)) / 2400; sig += p * e * e * ov * 2.2; }
   }
   return { sig: 10 * Math.log10(sig + noise), noise: 10 * Math.log10(noise) };
@@ -306,6 +323,7 @@ function audioBlock(ev) {
     const A = Math.pow(10, (s.db - ref) / 20);
     if (s.t === "cw") { const af = toAudio(s.f); if (af > alo - 50 && af < ahi + 50) comps.push({ A: A * .9, f: af, k: s.id, cw: s }); }
     else if (s.t === "ft8") { const af0 = toAudio(s.f); if (af0 > alo - 60 && af0 < ahi + 60) comps.push({ A: A * .8, k: s.id, ft: s, af0 }); }
+    else if (s.t === "rtty") { const am = toAudio(s.f), as = toAudio(s.f - 170); if (Math.min(am, as) > alo - 80 && Math.max(am, as) < ahi + 80) comps.push({ A: A * .8, k: s.id, rt: s, am, as }); }
     else {
       const e0 = ssbEnv(s, t0); if (e0 <= 0) continue;
       const p = s.p0 * (1 + .12 * Math.sin(t0 * 1.7 + s.id) + .08 * (vnoise(t0 * 3, s.id + 5) - .5));
@@ -339,6 +357,7 @@ function audioBlock(ev) {
       let fr = c.f, a = c.A;
       if (c.cw) { const g0 = keyG.get(c.k) || 0, kt = cwKey(c.cw, t); const ng = g0 + (kt - g0) * .004; keyG.set(c.k, ng); a *= ng; if (ng < 1e-3) { continue; } }
       else if (c.ft) { const sy = ft8On(c.ft, t); if (sy < 0) continue; fr = c.af0 + (md === "LSB" ? -1 : 1) * sy * 6.25; }
+      else if (c.rt) { if (!rttyOn(c.rt, t)) continue; fr = rttyBit(c.rt, t) ? c.am : c.as; }
       else if (c.env) { if ((i & 63) === 0) c.e = ssbEnv(c.env, t); a *= c.e || 0; }
       let p = ph.get(c.k) || 0; p += 2 * Math.PI * fr / sr; if (p > 6.283185307) p -= 6.283185307; ph.set(c.k, p);
       sm += a * Math.sin(p);
@@ -426,8 +445,10 @@ function draw() {
   const d = new Date();
   const ds = String(d.getUTCDate()).padStart(2, "0") + "-" + String(d.getUTCMonth() + 1).padStart(2, "0") + "-" + d.getUTCFullYear();
   txt(ds + "   " + CALL, 710, 38, F(21), "#e9edf5", "center");
-  rr(890, 18, 170, 36, 8, "#3b2a00", "#ffd34d", 1.5); txt("DEMO", 975, 37, F(19), "#ffd34d", "center");
-  hit(890, 18, 170, 36, () => toast("Demo: simulated radio, nothing is transmitted"));
+  rr(880, 18, 110, 36, 8, "#3b2a00", "#ffd34d", 1.5); txt("DEMO", 935, 37, F(19), "#ffd34d", "center");
+  hit(880, 18, 110, 36, () => toast("Demo: simulated radio, nothing is transmitted"));
+  rr(1000, 18, 150, 36, 8, R.help ? "#20406e" : "#1f2633", "#5a7fc0", 1.5); txt("? HOW TO", 1075, 37, F(17), "#e6ebf5", "center");
+  hit(1000, 18, 150, 36, () => { R.help = !R.help; R.pop = null; });
   rr(1255, 14, 190, 42, 8, listening ? "#1d6b2f" : "#1f2633", listening ? "#5fe07a" : "#566078", 2);
   txt(listening ? "🔊 LISTENING" : "🔈 LISTEN", 1350, 36, F(18), listening ? "#dfffe3" : "#e6ebf5", "center");
   hit(1255, 14, 190, 42, () => { listening ? audioStop() : audioStart(); });
@@ -537,17 +558,19 @@ function draw() {
 
   // bottom row
   const by = 808, bh = 48;
-  const kn = [["MENU", "SETTINGS", () => popMenu()], ["MODE", R.md, () => popMode()], ["NR", R.nr ? R.nr + " DB" : "OFF", () => { R.nr = NRV[(NRV.indexOf(R.nr) + 1) % NRV.length]; }],
+  const kn = [["MENU", "SETTINGS", () => popMenu()], ["MODE", R.md, () => modeStep(), "hold"], ["NR", R.nr ? R.nr + " DB" : "OFF", () => { R.nr = NRV[(NRV.indexOf(R.nr) + 1) % NRV.length]; }],
     ["BAND", B().n.toUpperCase().replace(" ", " "), () => popBand()], ["STEP", R.step >= 1000 ? R.step / 1000 + " KHZ" : R.step + " HZ", () => { R.step = STEPS[(STEPS.indexOf(R.step) + 1) % STEPS.length]; }],
     ["MIC GAIN", R.mic + "%", () => { R.mic = R.mic >= 90 ? 10 : R.mic + 10; }], ["TX EQ", R.eq ? "ON" : "OFF", () => { R.eq = !R.eq; }],
     ["RIT", R.rit ? (R.rit > 0 ? "+" : "") + R.rit + " HZ" : "OFF", () => { R.rit = nextOfs(R.rit); }], ["XIT", R.xit ? (R.xit > 0 ? "+" : "") + R.xit + " HZ" : "OFF", () => { R.xit = nextOfs(R.xit); }]];
   const xs = [9, 143, 276, 410, 543, 677, 811, 945, 1079];
-  kn.forEach((k, i) => key(xs[i], by, 121, bh, k[0], k[1], k[2], { f1: 16, f2: 13 }));
+  kn.forEach((k, i) => { key(xs[i], by, 121, bh, k[0], k[1], k[2], { f1: 16, f2: 13 }); if (k[3]) HITS[HITS.length - 1].hold = () => decOpen(); });
   key(1213, by, 114, bh, "STOP", null, () => { tx(false); R.pop = null; R.tools = 0; if (R.swr && R.swr.run) swrStop("stopped"); }, { bg: "#3a1214", bd: "#d04848", c1: "#ffffff" });
   key(1338, by, 110, bh, "EXIT", null, () => { tx(false); R.pop = null; R.tools = 0; show("vHome"); }, { bg: "#2a2008", bd: "#f0a030", c1: "#ffd34d" });
 
+  if (R.dec) drawDec(t);
   if (R.tools) drawTools(t);
   if (R.pop) drawPop();
+  if (R.help) drawHelp();
   if (R.toast && now < R.toastT) { g.font = F(19); const w = g.measureText(R.toast).width + 40; rr(730 - w / 2, 318, w, 44, 10, "rgba(10,14,22,.94)", "#ffd34d", 1.5); txt(R.toast, 730, 341, F(19), "#ffe9a6", "center"); }
 }
 function nextOfs(v) { const L = [0, 100, 200, 500, -100, -200, -500]; return L[(L.indexOf(v) + 1) % L.length]; }
@@ -684,22 +707,24 @@ function drawTools(t) {
 
 /* ---------------- TX ---------------- */
 let txTimer = 0;
-function tx(on) {
+function tx(on, quiet) {
   if (on && !SOCK[1].on) { toast("Radio socket is OFF"); return; }
   if (on && R.swr && R.swr.run) swrStop("TX");
   R.tx = on; if (!on) R.two = false;
   clearTimeout(txTimer);
-  if (on) { toast("Demo TX: nothing is transmitted"); txTimer = setTimeout(() => { if (R.tx) { tx(false); toast("Demo TX stops after 60 s"); } }, 60000); }
+  if (!on && D.cwtx) D.cwtx = null;
+  if (on) { if (!quiet) toast("Demo TX: nothing is transmitted"); txTimer = setTimeout(() => { if (R.tx) { tx(false); toast("Demo TX stops after 60 s"); } }, 60000); }
 }
 
 /* ---------------- input ---------------- */
 function toCanvas(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H]; }
 function findHit(x, y) { for (let i = HITS.length - 1; i >= 0; i--) { const h = HITS[i]; if (x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h) return h; } return null; }
-let drag = null;
+let drag = null, holdK = null;
 cv.addEventListener("pointerdown", e => {
   const [x, y] = toCanvas(e), h = findHit(x, y);
   if (!h) return;
   if (h.scope) { drag = { x0: x, f0: R.f, moved: false }; cv.setPointerCapture(e.pointerId); return; }
+  if (h.hold) { holdK = { h, long: false, tm: setTimeout(() => { holdK.long = true; h.hold(); }, 600) }; e.preventDefault(); return; }
   if (h.fn) { h.fn(); }
   e.preventDefault();
 });
@@ -710,6 +735,7 @@ cv.addEventListener("pointermove", e => {
   if (drag.moved) { const nf = drag.f0 - dx / PW * R.span; if (!R.lock) { R.f = Math.max(B().lo, Math.min(B().hi, Math.round(nf / R.step) * R.step)); } }
 });
 cv.addEventListener("pointerup", e => {
+  if (holdK) { clearTimeout(holdK.tm); if (!holdK.long) holdK.h.fn(); holdK = null; return; }
   if (!drag) return;
   const [x] = toCanvas(e);
   if (!drag.moved) { const f = R.wlo + (x - PX) / PW * R.span; const s = R.step >= 1000 ? 100 : R.step; tune(Math.round(f / s) * s); }
@@ -726,7 +752,8 @@ window.addEventListener("keydown", e => {
   if (!icomOn) return;
   if (e.key === "ArrowRight" || e.key === "ArrowUp") { tune(R.f + R.step * (e.key === "ArrowUp" ? 10 : 1)); e.preventDefault(); }
   else if (e.key === "ArrowLeft" || e.key === "ArrowDown") { tune(R.f - R.step * (e.key === "ArrowDown" ? 10 : 1)); e.preventDefault(); }
-  else if (e.key === "Escape") { R.pop = null; R.tools = 0; tx(false); }
+  else if (e.key === "Escape") { R.pop = null; R.tools = 0; R.help = false; tx(false); }
+  else if (e.key === " " && !e.repeat) { e.preventDefault(); if (R.tx) tx(false); else { R.two = false; tx(true); } }
 });
 
 function fit() {
@@ -746,10 +773,11 @@ function loop() {
     if (now >= nextSweep) {
       nextSweep = now + 140;               // ~7 sweeps a second, as the IC-7300 over CI-V
       wfRows(sweep(t));
+      decTick(t);
       const lv = rxLevel(t); lastLv = lv;
       const s = dbmToS(lv.sig).s; meterS += (s - meterS) * (s > meterS ? .6 : .25);
       snr += ((lv.sig - lv.noise) - snr) * .3;
-      if (R.tx) { const po = R.pw * (R.two ? .98 : txEnv(t)) * (R.mic / 50 > 1 ? 1 : .6 + .4 * R.mic / 50); if (po >= poPeak) { poPeak = po; poPeakT = now; } else if (now - poPeakT > 1500) poPeak *= .7; meterPo = Math.max(po, poPeak); }
+      if (R.tx) { const po = R.pw * (D.cwtx ? cwKeyNow(t) * .98 : (R.two || R.ftx) ? .98 : txEnv(t)) * (R.mic / 50 > 1 ? 1 : .6 + .4 * R.mic / 50); if (po >= poPeak) { poPeak = po; poPeakT = now; } else if (now - poPeakT > 1500) poPeak *= .7; meterPo = Math.max(po, poPeak); }
       else { meterPo = 0; poPeak = 0; }
     }
     draw();
