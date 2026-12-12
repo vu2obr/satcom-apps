@@ -15,6 +15,8 @@ Free programs for radio amateurs from **Satcom (Saro VU2OBR)**, with our complim
 All downloads are in the [docs/downloads](docs/downloads) folder.
 Web page with pictures: https://vu2obr.github.io/satcom-apps/
 
+**Try Satcom Remote in your browser (demo, simulated radio):** https://vu2obr.github.io/satcom-apps/remote-demo/
+
 ---
 
 ## Satcom Spectrum/Network Analyzer (Windows)
