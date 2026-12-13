@@ -17,6 +17,8 @@ Web page with pictures: https://vu2obr.github.io/satcom-apps/
 
 **Try Satcom Remote in your browser (demo, simulated radio):** https://vu2obr.github.io/satcom-apps/remote-demo/
 
+**Phone page demo (IC-7300 page for phones):** https://vu2obr.github.io/satcom-apps/remote-demo/phone.html
+
 ---
 
 ## Satcom Spectrum/Network Analyzer (Windows)

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Satcom Remote - phone page demo</title>
+<meta name="description" content="Try the Satcom Remote IC-7300 phone page in your browser, with a simulated radio: waterfall, FT8 / FT4 with HUNT, CW, RTTY, TOOLS, DX cluster, PTT.">
+<link rel="icon" href="../img/satcom-icon.png">
+<style>
+#stub{display:none}
+#demobar{max-width:560px;margin:0 auto;padding:6px 10px 0;font:12px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#9fb3d6;display:flex;gap:8px;align-items:center;justify-content:space-between}
+#demobar b{color:#ffd34d}
+#demobar a{color:#8fc0ff;white-space:nowrap}
+#toast{position:fixed;left:50%;top:10px;transform:translateX(-50%);max-width:92vw;background:#13233d;border:1px solid #ffb020;color:#fff;border-radius:10px;padding:8px 14px;font:600 14px system-ui,sans-serif;z-index:20;display:none;text-align:center}
+#toast.on{display:block}
+</style></head><body>
+<div id="demobar"><span><b>DEMO</b> simulated radio, nothing is transmitted</span><a href="index.html">PC demo</a></div>
+<div id="toast"></div>
+<!-- the PC demo's screens are not shown here: demo.js / dec.js only run the band -->
+<div id="stub">
+ <div id="vLogin"></div><div id="vHome"></div><div id="vPower"></div><div id="vIcom"></div>
+ <canvas id="cv" width="8" height="8"></canvas><div id="turn"></div>
+ <div id="dlg"></div><div id="dT"></div><div id="dP"></div><div id="dB"></div>
+ <span id="hCall"></span><span id="hPow"></span><input id="lCall"><input id="lPass"><div id="lMsg"></div>
+ <span id="pCount"></span><div id="seq"></div><div id="socks"></div><button id="bAllOn"></button><button id="bAllOff"></button>
+</div>
+<script src="demo.js"></script>
+<script src="dec.js"></script>
+<script src="phone-ui.js"></script>
+<script src="phone-sim.js"></script>
+</body></html>
